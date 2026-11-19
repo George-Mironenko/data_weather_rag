@@ -13,6 +13,7 @@ import pyarrow.parquet as pq
 from extensions_for_orchestration.s3_class import S3BucketService
 from extensions_for_orchestration.validators import validate_cities
 from extensions_for_orchestration.fetch_city_data import fetch_city_data, fetch_only_check_city_data
+from airflow.utils.edgemodifier import Label
 
 
 def get_s3_client():
@@ -169,4 +170,4 @@ with DAG(
     check = check_data_api()
     weather = get_city_weather.expand(city_data=payloads)
 
-    check >> weather
+    check >> Label("Получение данных после проверок") >> weather
