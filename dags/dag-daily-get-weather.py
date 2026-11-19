@@ -57,6 +57,7 @@ default_args = {
 
 with DAG(
     dag_id='dag_daily_weather',
+    dag_display_name="Ежедневный погодные данные",
     default_args=default_args,
     tags=["s3", "raw"],
     description="Daily Open-Meteo weather data → S3 (Parquet).",
