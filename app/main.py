@@ -19,8 +19,8 @@ SYSTEM_PROMPT = (
 )
 
 @app.post("/ask", response_model=AskResponse)
-async def ask(request: AskRequest):
-    raw = await generate_sql(SYSTEM_PROMPT, request.question)
+async def ask(request: AskRequest, promt = SYSTEM_PROMPT):
+    raw = await generate_sql(promt, request.question)
     sql = clean_sql(raw)
 
     if not is_safe_sql(sql):
