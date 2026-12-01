@@ -29,3 +29,16 @@ class AskResponse(BaseModel):
         default=None,
         description="Машиночитаемый код ошибки",
     )
+
+class HistoryResponse(BaseModel):
+    count_attempt: int
+    question: str = Field(
+        min_length=1,
+        max_length=2000,
+        description="Вопрос на естественном языке для генерации SQL",
+        examples=["Какая максимальная температура была в Москве в январе 2024?"],
+    )
+    error: str | None = Field(
+        default=None,
+        description="Текст ошибки для пользователя",
+    )
