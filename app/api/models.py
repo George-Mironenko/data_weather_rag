@@ -32,11 +32,10 @@ class AskResponse(BaseModel):
 
 class HistoryResponse(BaseModel):
     count_attempt: int
-    question: str = Field(
-        min_length=1,
-        max_length=2000,
-        description="Вопрос на естественном языке для генерации SQL",
-        examples=["Какая максимальная температура была в Москве в январе 2024?"],
+
+    sql: str | None = Field(
+        default=None,
+        description="Сгенерированный SQL (None, если генерация не удалась)",
     )
     error: str | None = Field(
         default=None,
