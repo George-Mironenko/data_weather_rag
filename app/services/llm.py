@@ -13,13 +13,14 @@ aclient = AsyncOpenAI(
 MODEL_NAME = getenv("MODEL_NAME", "distil-qwen3-4b-text2sql")
 
 
-async def generate_sql(system_prompt: str, question: str) -> str:
+async def generate_sql(system_prompt: str, question: str, attempts: str = '') -> str:
     try:
+        user_content = question if not attempts else f"{question}\n\n{attempts}"
         response = await aclient.chat.completions.create(
             model=MODEL_NAME,
             messages=[
                 {"role": "system", "content": system_prompt},
-                {"role": "user", "content": question},
+                {"role": "user", "content": user_content}
             ],
             temperature=0,
             max_tokens=512,
