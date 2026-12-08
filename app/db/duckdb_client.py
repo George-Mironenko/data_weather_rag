@@ -32,5 +32,24 @@ def run_query(sql: str) -> list[dict]:
     try:
         df = cur.execute(safe_sql).fetchdf()
         return json.loads(df.to_json(orient="records", date_format="iso"))
+    except (duckdb.ParserException, duckdb.BinderException, duckdb.CatalogException) as e:
+        raise SqlExecutionError(
+            retryable=f"Ошибка в структуре или синтаксисе SQL: {e}",
+            error_code=sql
+        )
+    except (duckdb.ConversionException, duckdb.OutOfRangeException, duckdb.InvalidInputException) as e:
+        raise SqlExecutionError(
+            retryable=f"Ошибка в данных при выполнении SQL: {e}",
+            error_code=sql
+        )
+    except duckdb.HTTPException as e:
+        raise Exception(f"Сетевая ошибка HTTP/S3 или загрузки расширения: {e}")
+    except (duckdb.IOException, duckdb.ConnectionException) as e:
+        raise Exception(f"Ошибка соединения или ввода-вывода: {e}")
+    except duckdb.Error as e:
+        raise Exception(f"Любая другая ошибка DuckDB: {e}")
+    except Exception as e:
+        raise Exception("Любая ошибка")
+
     finally:
         cur.close()
