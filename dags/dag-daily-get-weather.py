@@ -1,19 +1,19 @@
-from datetime import timedelta, datetime, date
+from datetime import timedelta, datetime
 from io import BytesIO
 
 import requests
-from airflow.sdk import DAG
-from airflow.sdk import task
-from airflow.providers.postgres.hooks.postgres import PostgresHook
-from airflow.models import Variable
 import logging
 import pyarrow as pa
 import pyarrow.parquet as pq
+from airflow.sdk import DAG
+from airflow.sdk import task
+from airflow.providers.postgres.hooks.postgres import PostgresHook
+from airflow.utils.edgemodifier import Label
+from airflow.models import Variable
 
 from extensions_for_orchestration.s3_class import S3BucketService
 from extensions_for_orchestration.validators import validate_cities
 from extensions_for_orchestration.fetch_city_data import fetch_city_data, fetch_only_check_city_data
-from airflow.utils.edgemodifier import Label
 
 
 def get_s3_client():
@@ -57,13 +57,18 @@ default_args = {
 
 with DAG(
     dag_id='dag_daily_weather',
-    dag_display_name="Ежедневный погодные данные",
+    dag_display_name="Ежедневные погодные данные",
     default_args=default_args,
     tags=["s3", "raw"],
+    params={"city": "Saint Petersburg"},
     description="Daily Open-Meteo weather data → S3 (Parquet).",
-    schedule='@daily'
+    schedule='@daily',
+    render_template_as_native_obj=True,
+    start_date=datetime(year=2026, month=10, day=30),
+    catchup=True
 ) as dag:
     dag.doc_md = LONG_DESCRIPTION
+    dag.is_paused_upon_creation = False
 
     @task
     def get_list_cities() -> dict:
