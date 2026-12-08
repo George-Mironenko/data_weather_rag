@@ -3,6 +3,8 @@ import json
 
 import duckdb
 
+from app.api.sql_execution_error import SqlExecutionError
+
 
 S3_KEY = getenv("S3_KEY")
 S3_SECRET = getenv("S3_SECRET")
