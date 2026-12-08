@@ -3,7 +3,7 @@ import json
 
 import duckdb
 
-from app.api.sql_execution_error import SqlExecutionError
+from app.api.exceptions import SqlExecutionError
 
 
 S3_KEY = getenv("S3_KEY")
@@ -28,7 +28,7 @@ con.execute(f"""
 
 LIMIT_ROWS = 10_000
 
-def run_query(sql: str) -> list[dict]:
+def run_query(sql: str) -> list[dict] | None:
     safe_sql = f"SELECT * FROM ({sql}) AS _sub LIMIT {LIMIT_ROWS}"
     cur = con.cursor()
     try:
@@ -36,14 +36,15 @@ def run_query(sql: str) -> list[dict]:
         return json.loads(df.to_json(orient="records", date_format="iso"))
     except (duckdb.ParserException, duckdb.BinderException, duckdb.CatalogException) as e:
         raise SqlExecutionError(
-            retryable=f"Ошибка в структуре или синтаксисе SQL: {e}",
-            error_code=sql
-        )
+            message=f"Ошибка в структуре или синтаксисе SQL: {e}",
+            original_sql=sql
+        ) from e
     except (duckdb.ConversionException, duckdb.OutOfRangeException, duckdb.InvalidInputException) as e:
         raise SqlExecutionError(
-            retryable=f"Ошибка в данных при выполнении SQL: {e}",
-            error_code=sql
-        )
+            message=f"Ошибка в данных при выполнении SQL: {e}",
+            original_sql=sql,
+        ) from e
+    # TODO: Сделать и внедрить ошибку при сети
     except duckdb.HTTPException as e:
         raise Exception(f"Сетевая ошибка HTTP/S3 или загрузки расширения: {e}")
     except (duckdb.IOException, duckdb.ConnectionException) as e:
