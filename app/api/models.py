@@ -30,6 +30,16 @@ class AskResponse(BaseModel):
         description="Машиночитаемый код ошибки",
     )
 
+class ErrorResponse(BaseModel):
+    sql: str | None = Field(
+        default="Генерация sql не удалась",
+        description="Сгенерированный SQL (None, если генерация не удалась)",
+    )
+    error: str = Field(
+        default="Ошибка сервера",
+        description="Текст ошибки для пользователя",
+    )
+
 class HistoryResponse(BaseModel):
     count_attempt: int
 
