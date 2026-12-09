@@ -13,24 +13,26 @@ class AskRequest(BaseModel):
 
 class AskResponse(BaseModel):
     sql: str= Field(
+        default="Ошибка сервера",
         description="Сгенерированный SQL (None, если генерация не удалась)"
     )
+
+class SuccessResponse(AskResponse):
     data: list[dict] = Field(
         description="Результат выполнения SQL"
     )
 
-class ErrorResponse(BaseModel):
-    sql: str = Field(
-        default="Ошибка при генерации sql кода",
-        description="Сгенерированный SQL (None, если генерация не удалась)"
-    )
+class ErrorResponse(AskResponse):
     error: str = Field(
         default="Ошибка сервера",
         description="Текст ошибки для пользователя"
     )
 
+
 class HistoryResponse(BaseModel):
-    count_attempt: int
+    count_attempt: int = Field(
+        description="Количество попыток для генерации"
+    )
 
     sql: str | None = Field(
         default=None,
