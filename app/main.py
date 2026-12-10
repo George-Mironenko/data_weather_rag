@@ -3,7 +3,10 @@ from fastapi import FastAPI
 from app.api.models import AskRequest, AskResponse
 from app.services.sql_agent import run_sql_agent
 from app.utils.prompts import load_prompt
+from app.core.logging import setup_logging
 
+
+setup_logging()
 
 app = FastAPI(title="Weather Text-to-SQL API")
 

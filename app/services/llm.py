@@ -1,8 +1,11 @@
 from os import getenv
+import logging
 
 from openai import AsyncOpenAI, APIConnectionError, APITimeoutError, APIStatusError
 from fastapi import HTTPException
 
+
+logger = logging.getLogger(__name__)
 
 aclient = AsyncOpenAI(
     base_url=getenv("OLLAMA_BASE_URL", "http://ollama:11434/v1"),
@@ -16,6 +19,7 @@ MODEL_NAME = getenv("MODEL_NAME", "distil-qwen3-4b-text2sql")
 async def generate_sql(system_prompt: str, question: str, attempts: str = '') -> str:
     try:
         user_content = question if not attempts else f"{question}\n\n{attempts}"
+        logger.debug("Create promts")
         response = await aclient.chat.completions.create(
             model=MODEL_NAME,
             messages=[
