@@ -1,3 +1,4 @@
+from typing import Awaitable, Callable, Any
 from asyncio import to_thread
 
 from app.api.models import HistoryResponse, ErrorResponse, SuccessResponse
@@ -9,38 +10,44 @@ from app.utils.generate_promts import generate_retry_context
 from app.db.duckdb_client import run_query
 
 
+GenerateSqlFn = Callable[[str, str, str], Awaitable[str]]
+RunQueryFn = Callable[[str], list[dict] | None]
+
 async def run_sql_agent(
         request: str,
         prompt: str,
-        max_retries: int = 3
+        max_retries: int = 3,
+        generate_sql_fn: GenerateSqlFn = generate_sql,
+        run_query_fn: RunQueryFn = run_query
 ):
     attempts: list[HistoryResponse] = []
 
     attempts_str = ''
     for attempt in range(max_retries):
+        now_attempt = attempt + 1
         if attempts:
             attempts_str = generate_retry_context(attempts)
 
-        raw = await generate_sql(prompt, request,attempts_str)
+        raw = await generate_sql_fn(prompt, request, attempts_str)
         sql = clean_sql(raw)
 
         if not is_safe_sql(sql):
             attempts.append(
                 HistoryResponse(
-                    count_attempt=attempt + 1,
+                    count_attempt=now_attempt,
                     sql=sql,
                     error="Сгенерированный SQL не является безопасным (только SELECT/WITH)."
                 )
             )
             continue
         try:
-            data = await to_thread(run_query, sql)
+            data = await to_thread(run_query_fn, sql)
 
             return SuccessResponse(sql=sql, data=data)
         except SqlExecutionError as e:
             attempts.append(
                 HistoryResponse(
-                    count_attempt=attempt + 1,
+                    count_attempt=now_attempt,
                     sql=e.original_sql,
                     error=f"Ошибка выполнения SQL: {e}"
                 )
@@ -50,8 +57,9 @@ async def run_sql_agent(
             # TODO: До делать обработку сетевых ошибок если проблема то мы ждем ещё раз запускаем
             return ErrorResponse(error=f"Сетевая ошибка: {e}")
         except Exception as e:
-            return ErrorResponse(error=f"Ошибка выполнения SQL: {e}")
+            return ErrorResponse(count_attempt=now_attempt ,error=f"Ошибка выполнения SQL: {e}")
 
     return ErrorResponse(
+        count_attempt=max_retries,
         error="Ошибка выполнение программы. Извините что не смогли выполнить запрос"
     )
