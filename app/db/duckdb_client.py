@@ -34,6 +34,7 @@ def run_query(sql: str) -> list[dict] | None:
     try:
         df = cur.execute(safe_sql).fetchdf()
         return json.loads(df.to_json(orient="records", date_format="iso"))
+
     except (duckdb.ParserException, duckdb.BinderException, duckdb.CatalogException) as e:
         raise SqlExecutionError(
             message=f"Ошибка в структуре или синтаксисе SQL: {e}",
@@ -46,13 +47,13 @@ def run_query(sql: str) -> list[dict] | None:
         ) from e
     # TODO: Сделать и внедрить ошибку при сети
     except duckdb.HTTPException as e:
-        raise Exception(f"Сетевая ошибка HTTP/S3 или загрузки расширения: {e}")
+        raise Exception(f"Сетевая ошибка HTTP/S3 или загрузки расширения: {e}") from e
     except (duckdb.IOException, duckdb.ConnectionException) as e:
-        raise Exception(f"Ошибка соединения или ввода-вывода: {e}")
+        raise Exception(f"Ошибка соединения или ввода-вывода: {e}") from e
     except duckdb.Error as e:
-        raise Exception(f"Любая другая ошибка DuckDB: {e}")
+        raise Exception(f"Любая другая ошибка DuckDB: {e}") from e
     except Exception as e:
-        raise Exception("Любая ошибка")
+        raise Exception("Любая ошибка") from e
 
     finally:
         cur.close()

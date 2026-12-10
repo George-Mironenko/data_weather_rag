@@ -43,7 +43,7 @@ async def run_sql_agent(
         try:
             data = await to_thread(run_query_fn, sql)
 
-            return SuccessResponse(sql=sql, data=data)
+            return SuccessResponse(sql=sql, data=data, list_history=attempts)
         except SqlExecutionError as e:
             attempts.append(
                 HistoryResponse(
