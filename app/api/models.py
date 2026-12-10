@@ -11,24 +11,6 @@ class AskRequest(BaseModel):
         examples=["Какая максимальная температура была в Москве в январе 2024?"],
     )
 
-class AskResponse(BaseModel):
-    sql: str= Field(
-        default="Ошибка сервера",
-        description="Сгенерированный SQL (None, если генерация не удалась)"
-    )
-
-class SuccessResponse(AskResponse):
-    data: list[dict] = Field(
-        description="Результат выполнения SQL"
-    )
-
-class ErrorResponse(AskResponse):
-    error: str = Field(
-        default="Ошибка сервера",
-        description="Текст ошибки для пользователя"
-    )
-
-
 class HistoryResponse(BaseModel):
     count_attempt: int = Field(
         description="Количество попыток для генерации"
@@ -42,3 +24,31 @@ class HistoryResponse(BaseModel):
         default=None,
         description="Текст ошибки для пользователя",
     )
+
+class AskResponse(BaseModel):
+    sql: str= Field(
+        default="Ошибка сервера",
+        description="Сгенерированный SQL (None, если генерация не удалась)"
+    )
+    count_attempt: int = Field(
+        default=-1,
+        description="Количество попыток для генерации"
+    )
+    list_history: list[HistoryResponse] = Field(
+        default=None,
+        description="История ошибок."
+    )
+
+
+class SuccessResponse(AskResponse):
+    data: list[dict] = Field(
+        description="Результат выполнения SQL"
+    )
+
+class ErrorResponse(AskResponse):
+    error: str = Field(
+        default="Ошибка сервера",
+        description="Текст ошибки для пользователя"
+    )
+
+
