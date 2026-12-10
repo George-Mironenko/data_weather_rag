@@ -57,9 +57,12 @@ async def run_sql_agent(
             # TODO: До делать обработку сетевых ошибок если проблема то мы ждем ещё раз запускаем
             return ErrorResponse(error=f"Сетевая ошибка: {e}")
         except Exception as e:
-            return ErrorResponse(count_attempt=now_attempt ,error=f"Ошибка выполнения SQL: {e}")
+            return ErrorResponse(count_attempt=now_attempt,
+                                 error=f"Ошибка выполнения SQL: {e}",
+                                 list_history=attempts)
 
     return ErrorResponse(
         count_attempt=max_retries,
+        list_history=attempts,
         error="Ошибка выполнение программы. Извините что не смогли выполнить запрос"
     )
