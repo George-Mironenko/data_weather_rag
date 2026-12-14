@@ -1,72 +1,294 @@
-# Weather Text-to-SQL Chatbot (v1.0.0)
+Weather Text-to-SQL
 
-Интеллектуальный ассистент для анализа исторических данных о погоде в городах России. Проект преобразует естественный язык (русский) в SQL-запросы (DuckDB) и выполняет их напрямую к данным, хранящимся в S3-хранилище.
+Сервис, который превращает вопрос на естественном языке в SQL-запрос к погодным данным в S3, выполняет его в DuckDB и возвращает результат в чат.
+Что это
 
-## 🚀 Основные возможности
-- **Text-to-SQL**: Локальная LLM (Qwen 3 4B) переводит вопросы на русском языке в корректные SQL-запросы для DuckDB.
-- **Прямая работа с S3**: Чтение данных из Selectel S3 через расширение `httpfs` без промежуточной загрузки.
-- **Hive Partitioning**: Автоматическое извлечение колонки `city` из путей к файлам (`city=Moscow/`, `city=Chelyabinsk/` и т.д.).
-- **Безопасность**: Запросы проходят валидацию (разрешены только `SELECT` и `WITH`).
-- **Docker**: Полная изоляция и развертывание одной командой.
+Weather Text-to-SQL — это связка из двух сервисов:
 
-## 🛠️ Технологический стек
-- **Backend**: Python 3.11, FastAPI, Uvicorn
-- **LLM**: Ollama (модель `distil-qwen3-4b-text2sql`)
-- **База данных**: DuckDB (In-Memory) с расширением `httpfs`
-- **Хранилище**: Selectel S3 (Parquet files)
-- **Инфраструктура**: Docker, Docker Compose
+    weather-api — FastAPI-приложение. Принимает вопрос, отправляет его удалённой LLM (Groq), получает SQL, проверяет его безопасность, выполняет в DuckDB и возвращает данные.
 
-## 📂 Структура проекта
-```text
-.
-├── app/                  # Исходный код FastAPI
-│   ├── api/              # Pydantic модели запросов/ответов
-│   ├── db/               # Инициализация DuckDB и S3 секретов
-│   ├── services/         # Логика работы с LLM и SQL
-│   └── main.py           # Точка входа API
-├── prompts/              # Системные промпты и схемы для LLM
-├── docker-compose.yml    # Оркестрация контейнеров (API + Ollama)
-├── Dockerfile            # Сборка бэкенда
-└── requirements.txt      # Зависимости Python
-```
+    weather-webui — Open WebUI. Веб-интерфейс чата, в котором пользователь задаёт вопрос и видит ответ.
 
-⚙️ Быстрый старт (Локальный запуск)
-1. Подготовка переменных окружения
+Схема работы:
+text
 
-Создайте файл .env в корне проекта и добавьте ваши ключи доступа к S3 Selectel:
+Пользователь → Open WebUI → weather-api → Groq (генерация SQL)
+                                      ↓
+                              DuckDB → S3 (Parquet)
+                                      ↓
+                              ответ с SQL и данными → чат
+
+Что он делает
+
+    Пользователь пишет вопрос в чат, например: «Какая средняя температура была в Москве в марте 2021?»
+
+    weather-api отправляет вопрос и системный промпт в удалённую модель (Groq).
+
+    Модель возвращает только SQL-запрос для DuckDB.
+
+    Сервис проверяет, что SQL безопасен (только SELECT / WITH), и выполняет его.
+
+    DuckDB читает Parquet-файлы из S3 и возвращает результат.
+
+    В чат возвращается сгенерированный SQL и данные.
+
+Если модель сгенерировала невалидный или небезопасный SQL — сервис делает до 3 попыток, передавая модели контекст предыдущих ошибок.
+Для чего это
+
+Учебный проект: демонстрация подхода Text-to-SQL на реальных погодных данных с использованием:
+
+    удалённой LLM (Groq, OpenAI-совместимый API);
+
+    DuckDB как аналитической СУБД;
+
+    S3 как хранилища Parquet;
+
+    Open WebUI как интерфейса.
+
+Данные
+
+Данные лежат в S3 и читаются DuckDB через read_parquet:
+sql
+
+read_parquet('s3://weather-data/raw/open-meteo/city=*/data.parquet', hive_partitioning=true)
+
+Колонки
+Колонка	Тип	Описание
+time	DATE	Дата наблюдения
+temperature_2m_max	DOUBLE	Максимальная температура
+temperature_2m_min	DOUBLE	Минимальная температура
+precipitation_sum	DOUBLE	Сумма осадков
+wind_speed_10m_max	DOUBLE	Максимальная скорость ветра
+city	VARCHAR	Название города (Hive partition)
+Период данных
+
+С 2021 года по ноябрь 2026 года.
+Города
+
+В колонке city названия городов хранятся строго на английском. Если пользователь спрашивает про город на русском, модель обязана использовать английское название в SQL.
+
+Доступные города (использовать только их):
+Русское название	В базе данных
+Челябинск	Chelyabinsk
+Калининград	Kaliningrad
+Краснодар	Krasnodar
+Магадан	Magadan
+Москва	Moscow
+Мурманск	Murmansk
+Новосибирск	Novosibirsk
+Омск	Omsk
+Санкт-Петербург	Saint Petersburg
+Владивосток	Vladivostok
+Екатеринбург	Yekaterinburg
+Примеры вопросов и SQL
+
+Вопрос: «Какая максимальная температура была в Москве в январе 2021?»
+sql
+
+SELECT MAX(temperature_2m_max)
+FROM read_parquet('s3://weather-data/raw/open-meteo/city=*/data.parquet', hive_partitioning=true)
+WHERE city = 'Moscow'
+  AND time >= '2021-01-01'
+  AND time <= '2021-01-31';
+
+Вопрос: «Покажи погоду в Челябинске за 1 января 2021»
+sql
+
+SELECT *
+FROM read_parquet('s3://weather-data/raw/open-meteo/city=*/data.parquet', hive_partitioning=true)
+WHERE city = 'Chelyabinsk'
+  AND time = '2021-01-01'
+LIMIT 1000;
+
+Требования для запуска
+
+    Docker и Docker Compose
+
+    API-ключ Groq (бесплатный тариф) — для генерации SQL
+
+    Доступ к S3 с погодными данными (или собственный MinIO / S3-совместимое хранилище с теми же Parquet-файлами)
+
+Подключение
+1. LLM-провайдер (Groq)
+
+Сервис обращается к удалённой модели через OpenAI-совместимый API. По умолчанию используется Groq.
+
+    Base URL: https://api.groq.com/openai/v1
+
+    Модель по умолчанию: openai/gpt-oss-120b
+
+    API Key: получить в консоли Groq (https://console.groq.com/) → API Keys
+
+В .env:
 env
 
-S3_KEY=ваш_access_key
-S3_SECRET=ваш_secret_key
+MODEL_BASE_URL=https://api.groq.com/openai/v1
+API_MODEL=ваш_ключ_Groq
+MODEL_NAME=openai/gpt-oss-120b
 
-2. Запуск контейнеров
+    На бесплатном тарифе Groq доступны openai/gpt-oss-120b и openai/gpt-oss-20b. Модели llama-3.1-8b-instant, llama-3.3-70b-versatile, qwen/qwen3.6-27b удалены и возвращают 404 model_not_found.
 
-Убедитесь, что у вас установлены Docker и Docker Compose. Выполните:
+2. S3 / MinIO
+
+DuckDB читает Parquet через расширение httpfs. Нужны креды и (для S3-совместимых хранилищ) endpoint.
+
+В .env:
+env
+
+AWS_ACCESS_KEY_ID=ваш_access_key
+AWS_SECRET_ACCESS_KEY=ваш_secret_key
+AWS_DEFAULT_REGION=ru-central1
+S3_ENDPOINT=
+
+    Для AWS S3 — S3_ENDPOINT оставить пустым.
+
+    Для Yandex Object Storage — S3_ENDPOINT=https://storage.yandexcloud.net, AWS_DEFAULT_REGION=ru-central1.
+
+    Для MinIO — S3_ENDPOINT=http://minio:9000 (если MinIO в той же docker-сети) или http://host.docker.internal:9000 (если на хосте).
+
+MinIO локально
+
+Если нужно поднять своё S3-хранилище:
 bash
 
-docker-compose up -d --build
+docker run -d \
+  --name minio \
+  -p 9000:9000 -p 9001:9001 \
+  -e MINIO_ROOT_USER=minioadmin \
+  -e MINIO_ROOT_PASSWORD=minioadmin \
+  -v minio-data:/data \
+  minio/minio server /data --console-address ":9001"
 
-При первом запуске Ollama автоматически скачает модель (около 2.5 ГБ), это может занять несколько минут.
-3. Проверка работоспособности
+Затем:
 
-API будет доступно по адресу: http://localhost:8000/docs (Swagger UI).
+    Консоль MinIO: http://localhost:9001 (minioadmin / minioadmin)
 
-🗺️ Roadmap (Планы на будущее)
-1. [ ] Добавить веб-интерфейс (HTML + JS или Streamlit).
-2. [ ] Реализовать сохранение контекста диалога (история сообщений).
-3. [ ] Добавить кэширование частых запросов.
-4. [ ]  Поддержка графиков (визуализация ответов).
-5. [ ] Создать само улучшение. Если код вернулся с ошибкой-то ошибка отправляеться в модель ещё рах для иправления запроса.
+    Создать бакет weather-data
 
+    Загрузить Parquet-файлы по пути raw/open-meteo/city=<City>/data.parquet
 
-version 2
-Что добавлено:
+    В .env указать S3_ENDPOINT=http://host.docker.internal:9000, AWS_ACCESS_KEY_ID=minioadmin, AWS_SECRET_ACCESS_KEY=minioadmin, AWS_DEFAULT_REGION=us-east-1
 
-* Использование шаблон {{ds}} это позволяет обрабатывать правильный период. 
+3. Open WebUI → weather-api
 
-## My self model
-Было, добавлен модуль по само улучшению. Теперь при не генерации sql код с ошибкой, прежде чем сообщать об это пользователю, программа попросит ещё max_retries количество раз, попросить модель исправить код. Она сделает ещё один запрос в promt будет:
-    - Диалоговое окно
-    - Прошлый не удачный sql запрос
-    - К модели с контекстом с прошлым не удачный sql и ошибки
-Если по итогу запрос успешный. То возвращается результат успешный. Если нет, то выводиться ошибка.
+Open WebUI должен ходить в weather-api по внутреннему адресу docker-сети:
+env
+
+OPENAI_API_BASE_URL=http://api:8000/v1
+OPENAI_API_KEY=not-needed
+ENABLE_PERSISTENT_CONFIG=False
+
+ENABLE_PERSISTENT_CONFIG=False нужен, чтобы Open WebUI при каждом запуске брал значения из переменных окружения, а не из сохранённой в томе конфигурации.
+
+В Open WebUI (Admin Settings → Connections) должно быть:
+
+    OpenAI API: http://api:8000/v1 — ON
+
+    Ollama API: OFF (Ollama в этом пайплайне не используется)
+
+Как скачать
+bash
+
+git clone <URL_репозитория>
+cd data_weather_rag_prochect
+
+Настройка
+
+Создайте файл .env в корне проекта:
+env
+
+# Удалённая LLM (Groq, OpenAI-совместимый API)
+MODEL_BASE_URL=https://api.groq.com/openai/v1
+API_MODEL=ваш_ключ_Groq
+MODEL_NAME=openai/gpt-oss-120b
+
+# S3
+AWS_ACCESS_KEY_ID=ваш_access_key
+AWS_SECRET_ACCESS_KEY=ваш_secret_key
+AWS_DEFAULT_REGION=ru-central1
+S3_ENDPOINT=
+
+# Open WebUI
+OPENAI_API_BASE_URL=http://api:8000/v1
+OPENAI_API_KEY=not-needed
+ENABLE_PERSISTENT_CONFIG=False
+
+# Логи
+LOG_LEVEL=INFO
+
+    Ключи API_MODEL, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY передаются автором проекта отдельно — в репозитории их нет.
+
+Как запустить
+bash
+
+docker compose build api
+docker compose up -d
+
+Проверить, что сервисы поднялись:
+bash
+
+docker compose ps
+
+Должны быть запущены:
+
+    weather-api — порт 8000
+
+    weather-webui — порт 3000
+
+Куда переходить
+Сервис	Адрес
+Open WebUI (чат)	http://localhost:3000
+API (Swagger)	http://localhost:8000/docs
+API (health)	http://localhost:8000/health
+API (список моделей)	http://localhost:8000/v1/models
+Метрики	http://localhost:8000/metrics/summary
+Что вводить
+
+    Откройте http://localhost:3000.
+
+    Зарегистрируйтесь (первый пользователь становится администратором) или войдите.
+
+    В выпадающем списке моделей выберите weather-sql-agent.
+
+    Напишите вопрос в чат, например:
+
+        «Какая средняя температура была по городам в марте 2021 года?»
+
+        «Покажи погоду в Челябинске за 1 января 2021»
+
+        «Сколько осадков выпало в Москве в июле 2022?»
+
+    В ответе будет сгенерированный SQL и данные из S3.
+
+    Если в списке моделей есть my-text2sql:latest — это модель Ollama, она не используется в этом пайплайне. Выбирайте weather-sql-agent.
+
+Как это работает
+Поток запроса
+
+    Open WebUI отправляет POST http://api:8000/v1/chat/completions с вопросом пользователя.
+
+    weather-api (app/main.py) извлекает последнее сообщение пользователя.
+
+    run_sql_agent (app/services/sql_agent.py) вызывает generate_sql.
+
+    generate_sql (app/services/llm.py) отправляет system-промпт и вопрос в Groq через AsyncOpenAI.
+
+    Модель возвращает SQL.
+
+    clean_sql очищает ответ от markdown-обёрток.
+
+    is_safe_sql проверяет, что SQL начинается с SELECT или WITH.
+
+    run_query (app/db/duckdb_client.py) выполняет SQL в DuckDB с httpfs и S3-кредами.
+
+    Результат возвращается в чат: SQL + данные (или сообщение «данных нет», если 0 строк).
+
+Повторные попытки
+
+Если модель вернула небезопасный SQL или DuckDB вернул ошибку — агент делает до 3 попыток, передавая модели контекст предыдущих ошибок (generate_retry_context).
+Метрики
+
+Каждый запрос записывается в logs/requests.jsonl и logs/metrics.db. Сводка доступна по GET /metrics/summary:
+bash
+
+curl http://localhost:8000/metrics/summary
