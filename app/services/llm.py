@@ -8,8 +8,8 @@ from fastapi import HTTPException
 logger = logging.getLogger(__name__)
 
 aclient = AsyncOpenAI(
-    base_url=getenv("OLLAMA_BASE_URL", "http://ollama:11434/v1"),
-    api_key="ollama",
+    base_url=getenv("MODEL_BASE_URL", "http://ollama:11434/v1"),
+    api_key=getenv("API_MODEL"),
     timeout=60.0,
 )
 

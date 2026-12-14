@@ -54,7 +54,7 @@ async def run_sql_agent(
             data = await to_thread(run_query_fn, sql)
             logger.info("Generate SQL script is success")
 
-            return SuccessResponse(sql=sql, data=data, list_history=attempts)
+            return SuccessResponse(sql=sql, data=data)
         except SqlExecutionError as e:
             attempts.append(
                 HistoryResponse(

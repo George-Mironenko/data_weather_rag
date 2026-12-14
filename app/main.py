@@ -26,4 +26,4 @@ async def ask(request: AskRequest):
 
 @app.get("/health")
 def health():
-    return {"ч  status": "ok"}
+    return {"status": "ok"}
