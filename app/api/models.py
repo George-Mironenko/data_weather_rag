@@ -1,4 +1,5 @@
 from pydantic import BaseModel, Field
+from typing import Any
 
 
 class AskRequest(BaseModel):
@@ -9,11 +10,12 @@ class AskRequest(BaseModel):
         examples=["Какая максимальная температура была в Москве в январе 2024?"],
     )
 
+
 class HistoryResponse(BaseModel):
     count_attempt: int = Field(
-        description="Количество попыток для генерации"
+        default=0,
+        description="Номер попытки",
     )
-
     sql: str | None = Field(
         default=None,
         description="Сгенерированный SQL (None, если генерация не удалась)",
@@ -23,30 +25,35 @@ class HistoryResponse(BaseModel):
         description="Текст ошибки для пользователя",
     )
 
+
 class AskResponse(BaseModel):
-    sql: str= Field(
+    sql: str = Field(
         default="Ошибка сервера",
-        description="Сгенерированный SQL (None, если генерация не удалась)"
+        description="Сгенерированный SQL",
     )
     count_attempt: int = Field(
         default=-1,
-        description="Количество попыток для генерации"
+        description="Количество попыток для генерации",
     )
     list_history: list[HistoryResponse] = Field(
-        default=None,
-        description="История ошибок."
+        default_factory=list,
+        description="История ошибок",
     )
 
 
 class SuccessResponse(AskResponse):
-    data: list[dict] = Field(
-        description="Результат выполнения SQL"
+    data: list[dict[str, Any]] = Field(
+        default_factory=list,
+        description="Результат выполнения SQL",
     )
+    message: str | None = Field(
+        default=None,
+        description="Пояснение (например, 'данных нет')",
+    )
+
 
 class ErrorResponse(AskResponse):
     error: str = Field(
         default="Ошибка сервера",
-        description="Текст ошибки для пользователя"
+        description="Текст ошибки для пользователя",
     )
-
-

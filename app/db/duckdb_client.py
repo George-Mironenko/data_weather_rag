@@ -1,59 +1,74 @@
-from os import getenv
-import json
+import logging
+import os
+from typing import Any
 
 import duckdb
 
-from app.api.exceptions import SqlExecutionError
+from app.api.exceptions import SqlExecutionError, NetworkError
+
+logger = logging.getLogger(__name__)
 
 
-S3_KEY = getenv("S3_KEY")
-S3_SECRET = getenv("S3_SECRET")
-
-if not S3_KEY or not S3_SECRET:
-    raise RuntimeError("S3_KEY и S3_SECRET обязательны")
-
-con = duckdb.connect(":memory:")
-
-con.execute(f"""
-    CREATE OR REPLACE SECRET selectel (
-        TYPE S3,
-        KEY_ID '{S3_KEY}',
-        SECRET '{S3_SECRET}',
-        REGION 'ru-1',
-        ENDPOINT 's3.storage.selcloud.ru',
-        URL_STYLE 'path',
-        USE_SSL true
-    );
-""")
-
-LIMIT_ROWS = 10_000
-
-def run_query(sql: str) -> list[dict] | None:
-    safe_sql = f"SELECT * FROM ({sql}) AS _sub LIMIT {LIMIT_ROWS}"
-    cur = con.cursor()
+def _configure_s3(con: duckdb.DuckDBPyConnection) -> None:
+    """Настраивает httpfs и S3-креды. Идемпотентно."""
     try:
-        df = cur.execute(safe_sql).fetchdf()
-        return json.loads(df.to_json(orient="records", date_format="iso"))
-
-    except (duckdb.ParserException, duckdb.BinderException, duckdb.CatalogException) as e:
-        raise SqlExecutionError(
-            message=f"Ошибка в структуре или синтаксисе SQL: {e}",
-            original_sql=sql
-        ) from e
-    except (duckdb.ConversionException, duckdb.OutOfRangeException, duckdb.InvalidInputException) as e:
-        raise SqlExecutionError(
-            message=f"Ошибка в данных при выполнении SQL: {e}",
-            original_sql=sql,
-        ) from e
-    # TODO: Сделать и внедрить ошибку при сети
-    except duckdb.HTTPException as e:
-        raise Exception(f"Сетевая ошибка HTTP/S3 или загрузки расширения: {e}") from e
-    except (duckdb.IOException, duckdb.ConnectionException) as e:
-        raise Exception(f"Ошибка соединения или ввода-вывода: {e}") from e
-    except duckdb.Error as e:
-        raise Exception(f"Любая другая ошибка DuckDB: {e}") from e
+        con.execute("INSTALL httpfs; LOAD httpfs;")
     except Exception as e:
-        raise Exception("Любая ошибка") from e
+        logger.warning("httpfs init failed: %s", e)
+        raise NetworkError(f"Не удалось загрузить httpfs: {e}") from e
 
+    key = os.getenv("AWS_ACCESS_KEY_ID") or os.getenv("S3_ACCESS_KEY_ID")
+    secret = os.getenv("AWS_SECRET_ACCESS_KEY") or os.getenv("S3_SECRET_ACCESS_KEY")
+    region = os.getenv("AWS_DEFAULT_REGION") or os.getenv("S3_REGION")
+    endpoint = os.getenv("S3_ENDPOINT") or os.getenv("AWS_ENDPOINT_URL")
+
+    if key and secret:
+        con.execute(f"SET s3_access_key_id='{key}';")
+        con.execute(f"SET s3_secret_access_key='{secret}';")
+    if region:
+        con.execute(f"SET s3_region='{region}';")
+    if endpoint:
+        ep = endpoint.replace("http://", "").replace("https://", "").rstrip("/")
+        con.execute(f"SET s3_endpoint='{ep}';")
+        if endpoint.startswith("http://"):
+            con.execute("SET s3_use_ssl=false;")
+        else:
+            con.execute("SET s3_use_ssl=true;")
+
+
+def run_query(sql: str) -> list[dict[str, Any]]:
+    """
+    Выполняет SQL в DuckDB.
+    Возвращает list[dict]. Пустой список — если данных нет.
+    Бросает SqlExecutionError / NetworkError с осмысленным текстом.
+    """
+    con = None
+    try:
+        con = duckdb.connect()
+        _configure_s3(con)
+
+        cur = con.execute(sql)
+        rows = cur.fetchall()
+        columns = [d[0] for d in (cur.description or [])]
+        data = [dict(zip(columns, row)) for row in rows]
+        logger.info("DuckDB query OK: %d rows", len(data))
+        return data
+
+    except (SqlExecutionError, NetworkError):
+        raise
+    except duckdb.Error as e:
+        msg = str(e)
+        logger.error("DuckDB error: %s | sql=%s", msg, sql)
+        # сетевые/доступные ошибки S3 отделяем от синтаксических
+        if any(k in msg.lower() for k in ("s3", "http", "connection", "timeout", "network", "dns")):
+            raise NetworkError(f"Ошибка доступа к S3: {msg}", original_sql=sql) from e
+        raise SqlExecutionError(f"Ошибка выполнения SQL: {msg}", original_sql=sql) from e
+    except Exception as e:
+        logger.exception("Unknown DuckDB error")
+        raise SqlExecutionError(f"Неизвестная ошибка DuckDB: {e}", original_sql=sql) from e
     finally:
-        cur.close()
+        if con is not None:
+            try:
+                con.close()
+            except Exception:
+                pass
