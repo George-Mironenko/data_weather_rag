@@ -46,9 +46,8 @@ default_args = {
     'depends_on_past': False,
     'start_date': datetime(year=2026, month=10, day=30),
     'email_on_failure': True,
-    'email': ['georgijmironenko36@gmail.com'],
     'retries': 4,
-    "catchup": True,
+    "catchup": True, # Догнать все дни
     'retry_delay': timedelta(minutes=2),
     'retry_exponential_backoff': True,
     'max_retry_delay': timedelta(minutes=10),
@@ -60,15 +59,16 @@ with DAG(
     dag_display_name="Ежедневные погодные данные",
     default_args=default_args,
     tags=["s3", "raw"],
+    max_active_runs=1,
     params={"city": "Saint Petersburg"},
     description="Daily Open-Meteo weather data → S3 (Parquet).",
     schedule='@daily',
     render_template_as_native_obj=True,
     start_date=datetime(year=2026, month=10, day=30),
+    is_paused_upon_creation = False, # Новый DAG сразу после появления в Airflow не запускается автоматически
     catchup=True
 ) as dag:
     dag.doc_md = LONG_DESCRIPTION
-    dag.is_paused_upon_creation = False
 
     @task
     def get_list_cities() -> dict:

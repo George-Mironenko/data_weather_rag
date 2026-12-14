@@ -1,6 +1,5 @@
 from fastapi import FastAPI
 
-from app.api.models import AskRequest, AskResponse
 from app.services.sql_agent import run_sql_agent
 from app.utils.prompts import load_prompt
 from app.core.logging import setup_logging
@@ -16,14 +15,48 @@ SYSTEM_PROMPT = (
     + load_prompt("text2sql_schema.txt")
 )
 
-@app.post("/ask", response_model=AskResponse)
-async def ask(request: AskRequest):
-    return await run_sql_agent(
-        request=request.question,
-        max_retries=3,
-        prompt=SYSTEM_PROMPT,
+
+@app.post("/v1/chat/completions")
+async def chat_completions(request: dict):
+    messages = request.get("messages", [])
+    user_msg = next((m["content"] for m in reversed(messages) if m["role"] == "user"), "")
+
+    result = await run_sql_agent(
+        request=user_msg, max_retries=3, prompt=SYSTEM_PROMPT
     )
+
+    if hasattr(result, "sql") and getattr(result, "sql", None):
+        content = f"SQL:\n{result.sql}\n\nДанные:\n{result.data}"
+    elif hasattr(result, "error"):
+        content = f"Ошибка: {result.error}"
+    else:
+        content = str(result)
+
+    return {
+        "id": "chatcmpl-xxx",
+        "object": "chat.completion",
+        "created": 0,
+        "model": "weather-sql-agent",
+        "choices": [{
+            "index": 0,
+            "message": {"role": "assistant", "content": content},
+            "finish_reason": "stop",
+        }],
+    }
 
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+@app.get("/v1/models")
+async def list_models():
+    return {
+        "object": "list",
+        "data": [{
+            "id": "weather-sql-agent",
+            "object": "model",
+            "created": 0,
+            "owned_by": "local"
+        }]
+    }

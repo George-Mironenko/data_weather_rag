@@ -75,7 +75,7 @@ async def run_sql_agent(
                                  error=f"Ошибка выполнения SQL: {e}",
                                  list_history=attempts)
 
-    logger.error()
+    logger.error(f"После выполнения {max_retries} модель не смогла сгенерировать правильный код")
     return ErrorResponse(
         count_attempt=max_retries,
         list_history=attempts,
