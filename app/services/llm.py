@@ -29,7 +29,7 @@ async def generate_sql(system_prompt: str, question: str, attempts: str = '') ->
                 {"role": "user", "content": user_content},
             ],
             temperature=0,
-            max_tokens=512,
+            max_tokens=2048
         )
     except APIConnectionError as e:
         raise ModelUnavailableError(f"Нет связи с Mistral: {e}") from e
@@ -42,7 +42,8 @@ async def generate_sql(system_prompt: str, question: str, attempts: str = '') ->
             raise ModelUnavailableError(f"Mistral {e.status_code}: {text}") from e
         raise ModelResponseError(f"Mistral отклонил запрос {e.status_code}: {text}") from e
 
+    logger.info("LLM response: %s", response.model_dump())
     content = response.choices[0].message.content or ""
     if not content.strip():
-        raise ModelResponseError("Mistral вернул пустой ответ")
+        raise ModelResponseError(f"Провайдер вернул пустой ответ: {response.model_dump()}")
     return content
